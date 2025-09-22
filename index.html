@@ -1,0 +1,364 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cheksiz Mashina O'yini</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(to bottom, #87CEEB, #98FB98);
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .game-container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+        }
+
+        canvas {
+            border: 3px solid #333;
+            border-radius: 10px;
+            background: #333;
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-around;
+            margin: 10px 0;
+            color: #333;
+            font-weight: bold;
+            font-size: 18px;
+        }
+
+        .game-over {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            z-index: 1000;
+        }
+
+        .restart-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin-top: 15px;
+            transition: background 0.3s;
+        }
+
+        .restart-btn:hover {
+            background: #45a049;
+        }
+
+        .instructions {
+            margin-top: 15px;
+            color: #555;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-container">
+        <h1>🚗 Cheksiz Mashina O'yini</h1>
+
+        <div class="game-info">
+            <div>Ball: <span id="score">0</span></div>
+            <div>Yoqilg'i: <span id="fuel">100</span>%</div>
+            <div>Tezlik: <span id="speed">1</span></div>
+        </div>
+
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+
+        <div class="instructions">
+            <p>← → yoki A D tugmalari bilan boshqaring</p>
+            <p>To'siqlardan qoching va yoqilg'i yig'ing!</p>
+        </div>
+
+        <div id="gameOver" class="game-over">
+            <h2>O'yin Tugadi!</h2>
+            <p>Sizning ballingiz: <span id="finalScore">0</span></p>
+            <button id="restartBtn" class="restart-btn">Qaytadan Boshlash</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const fuelElement = document.getElementById('fuel');
+        const speedElement = document.getElementById('speed');
+        const gameOverElement = document.getElementById('gameOver');
+        const finalScoreElement = document.getElementById('finalScore');
+        const restartBtn = document.getElementById('restartBtn');
+
+        // O'yin holati
+        let gameState = {
+            player: {
+                x: canvas.width / 2 - 20,
+                y: canvas.height - 80,
+                width: 40,
+                height: 60,
+                speed: 5
+            },
+            obstacles: [],
+            fuel: [],
+            score: 0,
+            fuelLevel: 100,
+            gameSpeed: 1,
+            isGameOver: false,
+            keys: {},
+            obstacleTimer: 0,
+            fuelTimer: 0
+        };
+
+        // Tugmalar boshqaruvi
+        document.addEventListener('keydown', (e) => {
+            gameState.keys[e.key.toLowerCase()] = true;
+        });
+
+
+        document.addEventListener('keyup', (e) => {
+            gameState.keys[e.key.toLowerCase()] = false;
+        });
+
+        // Qaytadan boshlash tugmasi
+        restartBtn.addEventListener('click', restartGame);
+
+        // Yo'lni chizish
+        function drawRoad() {
+            // Yo'l fonini chizish
+            ctx.fillStyle = '#444';
+            ctx.fillRect(50, 0, canvas.width - 100, canvas.height);
+
+            // Yo'l chiziqlarini chizish
+            ctx.fillStyle = '#fff';
+            for (let i = 0; i < canvas.height; i += 40) {
+                let offset = (Date.now() * gameState.gameSpeed * 0.1) % 40;
+                ctx.fillRect(canvas.width / 2 - 2, i - offset, 4, 20);
+            }
+
+            // Yo'l chetlarini chizish
+            ctx.fillStyle = '#228B22';
+            ctx.fillRect(0, 0, 50, canvas.height);
+            ctx.fillRect(canvas.width - 50, 0, 50, canvas.height);
+        }
+
+        // O'yinchini chizish
+        function drawPlayer() {
+            ctx.fillStyle = '#FF4444';
+            ctx.fillRect(gameState.player.x, gameState.player.y, gameState.player.width, gameState.player.height);
+
+            // Mashina detallari
+            ctx.fillStyle = '#000';
+            ctx.fillRect(gameState.player.x + 5, gameState.player.y + 10, 30, 40);
+
+            // Oynalar
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(gameState.player.x + 8, gameState.player.y + 15, 24, 15);
+            ctx.fillRect(gameState.player.x + 8, gameState.player.y + 35, 24, 10);
+        }
+
+        // To'siqlarni chizish
+        function drawObstacles() {
+            gameState.obstacles.forEach(obstacle => {
+                ctx.fillStyle = obstacle.color;
+                ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+
+                // To'siq detallari
+                ctx.fillStyle = '#000';
+                ctx.fillRect(obstacle.x + 5, obstacle.y + 10, obstacle.width - 10, obstacle.height - 20);
+            });
+        }
+
+        // Yoqilg'ini chizish
+        function drawFuel() {
+            gameState.fuel.forEach(fuel => {
+                ctx.fillStyle = '#FFD700';
+                ctx.fillRect(fuel.x, fuel.y, fuel.width, fuel.height);
+
+                // Yoqilg'i belgisi
+                ctx.fillStyle = '#FF6600';
+                ctx.fillRect(fuel.x + 5, fuel.y + 5, fuel.width - 10, fuel.height - 10);
+            });
+        }
+
+        // To'siq yaratish
+        function createObstacle() {
+            gameState.obstacleTimer++;
+            if (gameState.obstacleTimer > 60 / gameState.gameSpeed) {
+                const colors = ['#8B0000', '#4B0082', '#006400', '#FF8C00'];
+                gameState.obstacles.push({
+                    x: Math.random() * (canvas.width - 150) + 75,
+                    y: -60,
+                    width: 40,
+                    height: 60,
+                    speed: gameState.gameSpeed * 2,
+                    color: colors[Math.floor(Math.random() * colors.length)]
+                });
+                gameState.obstacleTimer = 0;
+            }
+        }
+
+        // Yoqilg'i yaratish
+        function createFuel() {
+            gameState.fuelTimer++;
+            if (gameState.fuelTimer > 120 / gameState.gameSpeed) {
+                gameState.fuel.push({
+                    x: Math.random() * (canvas.width - 120) + 75,
+                    y: -30,
+                    width: 30,
+                    height: 30,
+                    speed: gameState.gameSpeed * 1.5
+                });
+                gameState.fuelTimer = 0;
+            }
+        }
+
+        // O'yinni yangilash
+        function updateGame() {
+            if (gameState.isGameOver) return;
+
+            // O'yinchi harakati
+            if ((gameState.keys['arrowleft'] || gameState.keys['a']) && gameState.player.x > 60) {
+
+
+                gameState.player.x -= gameState.player.speed;
+            }
+            if ((gameState.keys['arrowright'] || gameState.keys['d']) && gameState.player.x < canvas.width - 100) {
+                gameState.player.x += gameState.player.speed;
+            }
+
+            // To'siqlarni yangilash
+            gameState.obstacles.forEach((obstacle, index) => {
+                obstacle.y += obstacle.speed;
+                if (obstacle.y > canvas.height) {
+                    gameState.obstacles.splice(index, 1);
+                    gameState.score += 1;
+                }
+            });
+
+            // Yoqilg'ini yangilash
+            gameState.fuel.forEach((fuel, index) => {
+                fuel.y += fuel.speed;
+                if (fuel.y > canvas.height) {
+                    gameState.fuel.splice(index, 1);
+                }
+            });
+
+            // To'qnashuvni tekshirish
+            gameState.obstacles.forEach((obstacle, index) => {
+                if (gameState.player.x < obstacle.x + obstacle.width &&
+                    gameState.player.x + gameState.player.width > obstacle.x &&
+                    gameState.player.y < obstacle.y + obstacle.height &&
+                    gameState.player.y + gameState.player.height > obstacle.y) {
+                    gameOver();
+                }
+            });
+
+            // Yoqilg'i yig'ish
+            gameState.fuel.forEach((fuel, index) => {
+                if (gameState.player.x < fuel.x + fuel.width &&
+                    gameState.player.x + gameState.player.width > fuel.x &&
+                    gameState.player.y < fuel.y + fuel.height &&
+                    gameState.player.y + gameState.player.height > fuel.y) {
+                    gameState.fuel.splice(index, 1);
+                    gameState.fuelLevel = Math.min(100, gameState.fuelLevel + 20);
+                    gameState.score += 5;
+                }
+            });
+
+            // Yoqilg'ini sekin kamaytirish (lekin o'yin tugamaydi)
+            gameState.fuelLevel -= 0.05;
+            if (gameState.fuelLevel < 0) {
+                gameState.fuelLevel = 0;
+            }
+
+            // Tezlikni asta-sekin oshirish
+            gameState.gameSpeed += 0.001;
+
+            // Yangi obyektlar yaratish
+            createObstacle();
+            createFuel();
+
+            // UI yangilash
+            scoreElement.textContent = Math.floor(gameState.score);
+            fuelElement.textContent = Math.floor(gameState.fuelLevel);
+            speedElement.textContent = Math.floor(gameState.gameSpeed);
+        }
+
+        // O'yinni chizish
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawRoad();
+            drawPlayer();
+            drawObstacles();
+            drawFuel();
+        }
+
+        // O'yin tugashi
+        function gameOver() {
+            gameState.isGameOver = true;
+            finalScoreElement.textContent = Math.floor(gameState.score);
+            gameOverElement.style.display = 'block';
+        }
+
+        // O'yinni qaytadan boshlash
+        function restartGame() {
+            gameState = {
+                player: {
+                    x: canvas.width / 2 - 20,
+                    y: canvas.height - 80,
+                    width: 40,
+                    height: 60,
+                    speed: 5
+                },
+                obstacles: [],
+                fuel: [],
+                score: 0,
+                fuelLevel: 100,
+                gameSpeed: 1,
+                isGameOver: false,
+                keys: {},
+                obstacleTimer: 0,
+                fuelTimer: 0
+            };
+            gameOverElement.style.display = 'none';
+        }
+
+        // O'yin tsikli
+        function gameLoop() {
+            if (!gameState.isGameOver) {
+                updateGame();
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // O'yinni boshlash
+        gameLoop();
+    </script>
+</body>
+
+</html>
